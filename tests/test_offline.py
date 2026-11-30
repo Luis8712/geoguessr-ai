@@ -354,6 +354,36 @@ def test_unseen_clues_are_weak():
     assert verify_pistas([{"pista": "Patente no se ve", "peso": "débil"}])[0]["pista"] == "Patente no se ve"
 
 
+def test_qatar_round():
+    """Ronda real: cartel 'Doha / Al Khor / الدوحة' en Catar; terminó en Omán (1.040 km)."""
+    from geoai.gazetteer import Gazetteer, build_index
+    from geoai.textclues import analyze
+    from geoai.merge import merge_llm
+    rows = [
+        {"name": "Doha", "ascii": "Doha", "cc": "QA", "pop": 344939,
+         "alt": [f"Doha{i}" for i in range(40)] + ["الدوحة", "Дохá"]},
+        {"name": "Doha", "ascii": "Doha", "cc": "IN", "pop": 7642, "alt": []},
+        {"name": "Al Doha", "ascii": "Al Doha", "cc": "PS", "pop": 9631, "alt": ["الدوحة"]},
+        {"name": "Al Khawr", "ascii": "Al Khawr", "cc": "QA", "pop": 18923, "alt": ["Al Khor"]},
+        {"name": "Khor", "ascii": "Khor", "cc": "RU", "pop": 11503, "alt": []},
+    ]
+    gaz = Gazetteer(build_index(rows))
+    assert gaz.index["الدوحة"][0][0] == "QA"              # antes solo estaba Palestina
+    found = dict(gaz.find(["AL Khor"]))
+    assert "al khor" in found and "khor" not in found    # no se busca 'khor' (Rusia) aparte
+    boost, evid = analyze([("Doha", 0.9), ("الدوحة", 0.9), ("Al Khor", 0.9)], gazetteer=gaz)
+    assert boost["QA"] > boost.get("OM", 0) + 4 and boost.get("IN", 0) <= 0
+    doha = next(e for e in evid if "DOHA" in e["pista"])
+    assert doha["paises"] == ["QA"] and doha["peso"] == "fuerte"
+
+    # 'escritura árabe' apoya a Catar y a Omán por igual: no alcanza para cambiar de país
+    base = {"pais_iso2": "QA", "pais": "Catar", "region": None, "lat": 25.3, "lon": 51.5,
+            "confianza": "media", "pistas": [], "descartados": [], "razonamiento": "x"}
+    out = merge_llm(base, {"pais_iso2": "OM", "confianza": "alta"}, ["QA", "OM"], [], True,
+                    {"QA": 2.5, "OM": 2.5, "AE": 2.5})
+    assert out["pais_iso2"] == "QA"
+
+
 def test_ui_filter():
     from geoai.textclues import analyze, is_ui_text, title_phrases
     ign = title_phrases("An Arbitrary Rural World - GeoGuessr")

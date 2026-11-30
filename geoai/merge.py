@@ -78,6 +78,7 @@ def _valid_coords(r: dict):
 
 
 TEXT_STRONG = 2.4  # refuerzo a partir del cual el texto de un cartel se considera prueba fuerte
+TEXT_MARGIN = 0.5  # cuánto más tiene que apoyar el texto al país nuevo que al actual
 
 
 def merge_llm(final: dict, r: dict, model_top: list[str] | None = None,
@@ -119,8 +120,11 @@ def merge_llm(final: dict, r: dict, model_top: list[str] | None = None,
     nombre = BY_ISO[llm_iso].nombre
 
     # Con modelo entrenado, el LLM solo puede cambiar el país si el lector de carteles
-    # encontró texto que apoye a ese país (si no, sus 'lecturas' pueden ser inventadas).
-    if strict and may_change and (text_boost or {}).get(llm_iso, 0.0) <= 0:
+    # encontró texto que apoye a ese país MÁS que al actual (si no, sus 'lecturas' pueden
+    # ser inventadas). Una pista compartida, como "escritura árabe", no alcanza para pasar
+    # de Catar a Omán: las dos reciben el mismo refuerzo.
+    tb0 = text_boost or {}
+    if strict and may_change and tb0.get(llm_iso, 0.0) - tb0.get(model_iso, 0.0) < TEXT_MARGIN:
         out["razonamiento"] = (out.get("razonamiento", "") +
                                f" (El razonador sugirió {nombre}, pero el lector de carteles no encontró "
                                f"texto que lo respalde, así que se mantuvo la respuesta del modelo.)").strip()

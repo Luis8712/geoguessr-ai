@@ -138,6 +138,7 @@ _TLD_RE = re.compile(r"\b[a-z0-9-]{3,}\.(?:com\.|gov\.|org\.|co\.|net\.|gob\.|ed
 W_TLD, W_NAME, W_SCRIPT, W_LETTER, W_WORD = 3.0, 3.0, 2.5, 1.6, 1.0
 W_CITY = 2.4          # nombre de una ciudad conocida en un cartel (diccionario GeoNames)
 W_CITY_MAX = 4.8      # tope por país, para que muchas lecturas dudosas no se acumulen
+CITY_DOMINANT = 20    # una ciudad 20 veces más grande que sus homónimas cuenta como única
 SCRIPT_PENALTY = -1.5
 SCRIPT_MIN_CONF = 0.6  # países sin esa escritura cuando se vio una escritura no latina
 
@@ -242,6 +243,8 @@ def analyze(texts: list[tuple[str, float]], min_conf: float = 0.45, ignore_phras
         city_total: dict[str, float] = {}
         for name, hits in gazetteer.find([t for t, _ in good]):
             top_pop = max(p for _, p in hits) or 1
+            # 'Doha' de Catar (345 mil) contra un pueblo de India (7 mil): es Catar
+            hits = [(iso, p) for iso, p in hits if p * CITY_DOMINANT >= top_pop]
             isos, label = [], []
             for iso, pop in hits:
                 w = W_CITY * max(0.4, pop / top_pop) / (1 if len(hits) == 1 else 1.5)

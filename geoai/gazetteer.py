@@ -38,7 +38,23 @@ def norm(s: str) -> str:
     return re.sub(r"[^\w]+", " ", s).strip()
 
 
-def build_index(rows: list[dict], max_alt: int = 8) -> dict[str, list]:
+def _local_script_names(alts: list[str], cc: str) -> list[str]:
+    """
+    Nombres alternativos escritos en el alfabeto propio del país (árabe para Catar,
+    cirílico para Rusia...). GeoNames trae cientos de nombres por ciudad grande y antes solo
+    se guardaban los 8 primeros: 'الدوحة' (Doha) quedaba fuera y solo se encontraba un
+    pueblo de Palestina con ese nombre.
+    """
+    from .textclues import SCRIPTS
+    out = []
+    for rx, isos in SCRIPTS.values():
+        if cc in isos:
+            out += [a for a in alts if len(re.findall(rx, a)) >= 2]
+    return out
+
+
+def build_index(rows: list[dict], max_alt: int = 8, max_alt_big: int = 30,
+                big_pop: int = 100_000) -> dict[str, list]:
     """rows: dicts con name, ascii, alt, cc, pop. Devuelve {nombre_normalizado: [[iso, pop], ...]}."""
     idx: dict[str, dict[str, int]] = {}
     for r in rows:
@@ -46,7 +62,10 @@ def build_index(rows: list[dict], max_alt: int = 8) -> dict[str, list]:
         if cc not in BY_ISO:
             continue
         names = {r["name"], r["ascii"]}
-        names.update([a for a in r.get("alt", []) if a and not a.isdigit()][:max_alt])
+        alts = [a for a in r.get("alt", []) if a and not a.isdigit()]
+        # ciudades grandes: más variantes latinas ('Al Khor', 'Al Khawr'...)
+        names.update(alts[:max_alt_big if r["pop"] >= big_pop else max_alt])
+        names.update(_local_script_names(alts, cc))
         for n in names:
             k = norm(n)
             if len(k) < MIN_LEN or k in STOPWORDS or k.isdigit():
@@ -73,15 +92,20 @@ class Gazetteer:
         found, seen = [], set()
         for t in texts:
             words = norm(t).split()
+            used = [False] * len(words)  # 'al khor' ya encontrado: no buscar 'khor' solo (Rusia)
             for n in range(max_words, 0, -1):
                 for i in range(len(words) - n + 1):
+                    if any(used[i:i + n]):
+                        continue
                     k = " ".join(words[i:i + n])
-                    if k in seen or len(k) < MIN_LEN:
+                    if len(k) < MIN_LEN:
                         continue
                     hit = self.index.get(k)
                     if hit:
-                        seen.add(k)
-                        found.append((k, hit))
+                        used[i:i + n] = [True] * n
+                        if k not in seen:
+                            seen.add(k)
+                            found.append((k, hit))
         return found
 
 
