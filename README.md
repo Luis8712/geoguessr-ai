@@ -19,8 +19,19 @@ Evaluado con 41.445 fotos de OpenStreetView-5M que el modelo nunca vio al entren
 | **v2 (geoceldas semánticas) + refinamiento PIGEON** | **377 km** | 9,7% | **34,7%** | 69,3% | **3.284 / 5.000** |
 
 Estas cifras son solo del modelo visual: no incluyen el lector de carteles ni el razonador, que suman
-cuando hay texto o pistas visibles. En una partida real del mapa *World* (5 rondas) sacó
-**22.803 / 25.000 puntos**, con la última ronda a 7 km de Zaragoza.
+cuando hay texto o pistas visibles.
+
+### En partidas reales de GeoGuessr
+
+Sistema completo (modelo v2 + lector de carteles + razonador con Ollama), con la extensión en el navegador:
+
+| Mapa | Puntaje promedio por partida (5 rondas) | Mejor partida |
+|---|---|---|
+| *World* (oficial) | **≈ 20.000 / 25.000** | 22.803 / 25.000 (última ronda a 7 km de Zaragoza) |
+
+En mapas de la comunidad que reparten los países de forma más pareja o que se juegan leyendo
+carteles con precisión (por ejemplo *A Pinpointable World*), el puntaje es más bajo: el modelo usa los
+nombres de ciudades para elegir el país, pero todavía no para mover el pin hacia ellas.
 
 ## Cómo funciona
 
