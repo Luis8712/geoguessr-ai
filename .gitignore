@@ -1,0 +1,20 @@
+# Fotos descargadas y diccionario de ciudades (se regeneran con los scripts)
+data/
+
+# Modelo entrenado y embeddings (se regeneran con entrenar.bat)
+artifacts/*
+!artifacts/.gitkeep
+*.pt
+*.npz
+*.npy
+
+# Pistas de Plonk It: contenido de su comunidad, solo para uso personal
+clues_extra.json
+plonkit/*.txt
+!plonkit/LEEME.txt
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

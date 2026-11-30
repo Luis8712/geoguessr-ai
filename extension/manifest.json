@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "GeoAI para GeoGuessr",
+  "version": "1.0.0",
+  "description": "Captura las 4 direcciones de Street View y muestra dónde cree la IA que estás, con su razonamiento.",
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": ["https://www.geoguessr.com/*", "http://127.0.0.1:8765/*", "http://localhost:8765/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.geoguessr.com/*"],
+      "js": ["page_hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.geoguessr.com/*"],
+      "js": ["content.js"],
+      "css": ["overlay.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "analizar": {
+      "suggested_key": { "default": "Alt+G" },
+      "description": "Analizar la ubicación actual"
+    }
+  },
+  "action": { "default_title": "GeoAI: analizar ubicación (Alt+G)" },
+  "options_page": "options.html"
+}

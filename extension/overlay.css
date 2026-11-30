@@ -1,0 +1,24 @@
+#geoai-panel {
+  position: fixed; top: 80px; left: 16px; z-index: 2147483647;
+  width: 360px; max-height: 70vh; overflow: auto;
+  background: rgba(16, 18, 24, 0.94); color: #eee; border: 1px solid #333;
+  border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.5);
+  font: 13px/1.45 system-ui, -apple-system, Segoe UI, sans-serif;
+}
+#geoai-panel.geoai-collapsed #geoai-body { display: none; }
+#geoai-panel .geoai-head { display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 12px; border-bottom: 1px solid #333; position: sticky; top: 0; background: inherit; }
+#geoai-panel button { background: #2b6cff; color: #fff; border: 0; border-radius: 6px;
+  padding: 4px 10px; cursor: pointer; font: inherit; }
+#geoai-panel #geoai-min { background: #333; }
+#geoai-body { padding: 10px 12px; }
+#geoai-panel h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; color: #9ab; }
+#geoai-panel ul { margin: 0; padding-left: 16px; }
+#geoai-panel li { margin: 3px 0; }
+#geoai-panel a { color: #7cf; }
+.geoai-guess { font-size: 20px; font-weight: 700; }
+.geoai-guess small { display: block; font-size: 13px; font-weight: 400; color: #bbb; }
+.geoai-muted { color: #999; }
+.geoai-err { color: #ff7b7b; }
+.geoai-w { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #444; }
+.geoai-fuerte { background: #1f7a3a; } .geoai-medio { background: #7a641f; } .geoai-débil { background: #555; }

@@ -1,0 +1,13 @@
+CARPETA PARA LAS PISTAS DE PLONK IT
+===================================
+
+1. Entra a https://www.plonkit.net/guide y abre la pagina de un pais.
+2. Selecciona todo el texto de la pagina (Ctrl+A) y copialo (Ctrl+C).
+3. Crea aqui un archivo de texto con el nombre del pais en minusculas,
+   por ejemplo:  chile.txt , brasil.txt , estonia.txt
+4. Pega el texto (Ctrl+V) y guarda.
+5. Avisale a Claude: el lee estos archivos, los resume con sus propias
+   palabras y los guarda en  clues_extra.json , que es lo que usa el
+   razonador (Ollama) en cada ronda.
+
+Estos archivos son solo para ti: no los publiques ni los compartas.
