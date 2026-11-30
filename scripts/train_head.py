@@ -57,7 +57,8 @@ def evaluate(head, emb, lat, lon, country, cells, device, index=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--art", default="artifacts")
+    ap.add_argument("--art", default="artifacts", help="carpeta con cells.json y meta (y donde se guarda el modelo)")
+    ap.add_argument("--emb-dir", default=None, help="carpeta con emb_*.npy (por defecto, la misma que --art)")
     ap.add_argument("--epochs", type=int, default=15)
     ap.add_argument("--batch", type=int, default=512)
     ap.add_argument("--lr", type=float, default=1e-3)
@@ -66,16 +67,18 @@ def main():
     ap.add_argument("--refine-eval", action="store_true", help="evaluar también con vecinos (lento)")
     a = ap.parse_args()
     dev = pick_device()
+    emb_dir = a.emb_dir or a.art
 
     cells = load_cells(os.path.join(a.art, "cells.json"))
-    emb = np.load(os.path.join(a.art, "emb_train.npy")).astype(np.float32)
+    emb = np.load(os.path.join(emb_dir, "emb_train.npy")).astype(np.float32)
     meta = pd.read_csv(os.path.join(a.art, "meta_train.csv"))
     cid = np.load(os.path.join(a.art, "cell_ids_train.npy"))
 
-    test_p = os.path.join(a.art, "emb_test.npy")
+    test_p = os.path.join(emb_dir, "emb_test.npy")
     if os.path.exists(test_p):
         emb_te = np.load(test_p).astype(np.float32)
-        meta_te = pd.read_csv(os.path.join(a.art, "meta_test.csv"))
+        meta_te = pd.read_csv(os.path.join(a.art if os.path.exists(os.path.join(a.art, "meta_test.csv"))
+                                           else emb_dir, "meta_test.csv"))
         tr = np.arange(len(emb))
     else:  # 5% de validación
         perm = np.random.default_rng(0).permutation(len(emb))

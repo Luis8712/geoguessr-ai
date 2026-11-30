@@ -1,9 +1,10 @@
 # Fotos descargadas y diccionario de ciudades (se regeneran con los scripts)
 data/
 
-# Modelo entrenado y embeddings (se regeneran con entrenar.bat)
+# Modelo entrenado y embeddings (se regeneran con entrenar.bat y mejorar_pigeon.bat)
 artifacts/*
 !artifacts/.gitkeep
+artifacts_v2/
 *.pt
 *.npz
 *.npy

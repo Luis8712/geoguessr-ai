@@ -50,10 +50,22 @@ class GeoAI:
             print(f"[GeoAI] Cabeza de geoceldas cargada ({len(self.cells)} celdas)")
 
         idx_p = os.path.join(artifacts, "index.npz")
+        clu_p = os.path.join(artifacts, "clusters.npz")
+        self.refine_cfg = {"temp": 1.6, "max_km": 1000.0}
+        cfg_p = os.path.join(artifacts, "refine_config.json")
+        if os.path.exists(cfg_p):  # temperatura calibrada con scripts/evaluar.py
+            with open(cfg_p, encoding="utf-8") as f:
+                self.refine_cfg.update(json.load(f))
         if self.head is not None and os.path.exists(idx_p):
-            from .refine import RetrievalIndex
-            self.index = RetrievalIndex.load(idx_p)
-            print(f"[GeoAI] Índice de refinamiento cargado ({len(self.index.lat)} imágenes)")
+            if os.path.exists(clu_p) and os.environ.get("GEOAI_REFINE", "pigeon") == "pigeon":
+                from .refine import ClusterRefiner
+                self.index = ClusterRefiner.load(idx_p, clu_p, self.cells)
+                print(f"[GeoAI] Refinamiento jerárquico de PIGEON ({len(self.index.lat)} imágenes, "
+                      f"{len(self.index.cl_mean)} clusters, T={self.refine_cfg['temp']})")
+            else:
+                from .refine import RetrievalIndex
+                self.index = RetrievalIndex.load(idx_p)
+                print(f"[GeoAI] Índice de refinamiento cargado ({len(self.index.lat)} imágenes)")
 
         self.reasoner = None
         if llm and llm != "none":
@@ -98,7 +110,11 @@ class GeoAI:
             refine_fn = None
             if self.index is not None:
                 qv = q[0].cpu().numpy()
-                refine_fn = lambda tops: self.index.refine(qv, tops)  # noqa: E731
+                if hasattr(self.index, "cl_mean"):  # refinamiento de PIGEON
+                    cfg = self.refine_cfg
+                    refine_fn = lambda tops: self.index.refine(qv, tops, cfg["temp"], cfg["max_km"])  # noqa: E731
+                else:
+                    refine_fn = lambda tops: self.index.refine(qv, tops)  # noqa: E731
             candidates += pick_candidates(self.cells, cell_p, country_p, refine_fn)
         else:
             country_p = zs
@@ -148,7 +164,7 @@ class GeoAI:
                 # y nunca puede contradecir una pista fuerte del texto de los carteles
                 final = merge_llm(final, r, model_top=[i for i, _ in top_countries],
                                   candidates=candidates, strict=self.head is not None,
-                                  text_boost=boost)
+                                  text_boost=boost, ocr_texts=[t for t, _ in texts])
             except Exception as e:
                 final["razonamiento"] = f"Error del razonador ({e}); se usa la adivinanza del modelo."
         out["final"] = final

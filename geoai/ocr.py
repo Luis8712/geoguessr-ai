@@ -35,11 +35,15 @@ READERS = {
 
 
 class TextReader:
-    def __init__(self, gpu: bool | None = None, scripts: list[str] | None = None, max_side: int = 1600):
+    def __init__(self, gpu: bool | None = None, scripts: list[str] | None = None, max_side: int = 2400,
+                 zoom: float | None = None):
         import easyocr
         import torch
         self.gpu = torch.cuda.is_available() if gpu is None else gpu
         self.max_side = max_side
+        # Segunda pasada ampliando la parte superior (carteles de carretera chicos y lejanos).
+        # 0 = desactivada. En una ronda real, el cartel "NOVARA / MALPENSA" no se leyó sin esto.
+        self.zoom = float(os.environ.get("GEOAI_OCR_ZOOM", "2")) if zoom is None else zoom
         wanted = [w.strip() for w in
                   (scripts or os.environ.get("GEOAI_OCR_SCRIPTS", ",".join(READERS)).split(","))
                   if w.strip() in READERS]
@@ -74,37 +78,55 @@ class TextReader:
         img = img.convert("RGB")
         w, h = img.size
         img = img.crop((0, 0, w, int(h * 0.95)))  # quita la franja inferior (marca "© Google")
-        img.thumbnail((self.max_side, self.max_side))
-        rgb = np.array(img)
-        grey = np.array(img.convert("L"))
-        return rgb, grey
+        img.thumbnail((self.max_side, self.max_side))  # ya no se achica una captura de 1920 px
+        return img
+
+    def _views(self, img: Image.Image):
+        """La imagen completa y, si zoom > 1, la mitad superior ampliada en dos mitades solapadas."""
+        yield img
+        if self.zoom and self.zoom > 1:
+            w, h = img.size
+            top = int(h * 0.6)
+            for x0, x1 in ((0, int(w * 0.55)), (int(w * 0.45), w)):
+                crop = img.crop((x0, 0, x1, top))
+                cw, ch = crop.size
+                scale = min(self.zoom, self.max_side / max(cw, ch))
+                if scale > 1.05:
+                    yield crop.resize((int(cw * scale), int(ch * scale)), Image.LANCZOS)
+
+    def _read_one(self, img: Image.Image) -> list[tuple[str, float]]:
+        rgb, grey = np.array(img), np.array(img.convert("L"))
+        try:
+            horiz, free = self.detector.detect(rgb)
+            horiz, free = horiz[0], free[0]
+        except Exception:
+            horiz, free = None, None
+        if horiz is not None and not horiz and not free:
+            return []
+        best: dict = {}
+        for reader in self.readers.values():
+            try:
+                if horiz is None:
+                    if reader is not self.detector:
+                        continue  # sin detección, solo el lector con detector puede leer
+                    res = reader.readtext(rgb, detail=1)
+                else:
+                    res = reader.recognize(grey, horizontal_list=horiz, free_list=free, detail=1)
+            except Exception:
+                continue
+            for i, (_box, text, conf) in enumerate(res):
+                key = i if horiz is not None else hash((str(_box), id(reader)))
+                if text and (key not in best or conf > best[key][1]):
+                    best[key] = (text, float(conf))
+        return list(best.values())
 
     def read(self, images) -> list[tuple[str, float]]:
-        """Devuelve [(texto, confianza)] de todas las imágenes."""
-        out = []
+        """Devuelve [(texto, confianza)] de todas las imágenes (sin repetir el mismo texto)."""
+        found: dict[str, tuple[str, float]] = {}
         for im in images:
-            rgb, grey = self._prep(im)
-            try:
-                horiz, free = self.detector.detect(rgb)
-                horiz, free = horiz[0], free[0]
-            except Exception:
-                horiz, free = None, None
-            if horiz is not None and not horiz and not free:
-                continue
-            best: dict[int, tuple[str, float]] = {}
-            for reader in self.readers.values():
-                try:
-                    if horiz is None:
-                        if reader is not self.detector:
-                            continue  # sin detección, solo el lector con detector puede leer
-                        res = reader.readtext(rgb, detail=1)
-                    else:
-                        res = reader.recognize(grey, horizontal_list=horiz, free_list=free, detail=1)
-                except Exception:
-                    continue
-                for i, (_box, text, conf) in enumerate(res):
-                    key = i if horiz is not None else hash((str(_box), reader))
-                    if text and (key not in best or conf > best[key][1]):
-                        best[key] = (text, float(conf))
-            out.extend(best.values())
-        return out
+            for view in self._views(self._prep(im)):
+                for text, conf in self._read_one(view):
+                    k = " ".join(text.lower().split())
+                    if k and (k not in found or conf > found[k][1]):
+                        found[k] = (text, conf)
+        return list(found.values())

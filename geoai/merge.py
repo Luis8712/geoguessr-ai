@@ -7,7 +7,56 @@ entre los 3 primeros del modelo. Si coincide en el país, las coordenadas
 siguen siendo las del modelo entrenado (más precisas).
 """
 
+import difflib
+import re
+
 from .countries import BY_ISO, lookup
+
+_QUOTED = re.compile(r"[\'\"‘’“”«»]([^\'\"‘’“”«»]{3,40})[\'\"‘’“”«»]")
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^\w]+", " ", t.lower()).strip()
+
+
+def _seen_by_ocr(quote: str, ocr_texts: list[str]) -> bool:
+    q = _norm(quote)
+    for t in ocr_texts:
+        n = _norm(t)
+        if q and (q in n or n in q or difflib.SequenceMatcher(None, q, n).ratio() >= 0.75):
+            return True
+    return False
+
+
+# Frases con las que el modelo admite que no vio la pista ("no visible directamente,
+# pero compatible con el modelo visual"): esa pista no puede pesar más que 'débil'.
+_NO_VISTO = re.compile(
+    r"no (es |son |está |están |se )?(visible|visibles|se ve|se ven|se aprecia|se distingue|legible|claro|clara)"
+    r"|no (se )?(puede|pueden) (ver|leer|distinguir)|no aparece|no hay (una )?vista clara"
+    r"|no confirmad|no observad|no se observa|sin ver|no lo veo|no la veo"
+    r"|compatible con el modelo|seg[uú]n el modelo visual|probablemente|posiblemente|podr[ií]a haber|supuestamente",
+    re.IGNORECASE,
+)
+
+
+def verify_pistas(pistas: list[dict], ocr_texts: list[str] | None = None) -> list[dict]:
+    """
+    Los modelos chicos a veces 'leen' texto que no está en la foto (en una ronda real
+    citó 'Aquitaine' y 'Nantes' en un cartel que decía 'Novara' y 'Malpensa').
+    Si una pista cita texto entre comillas que el lector de carteles no encontró,
+    se marca como no verificada y baja a peso 'débil'.
+    También baja a 'débil' una pista que el propio modelo dice que no vio.
+    """
+    out = []
+    for p in pistas:
+        texto = str(p.get("pista", ""))
+        quotes = _QUOTED.findall(texto)
+        if ocr_texts is not None and quotes and not any(_seen_by_ocr(q, ocr_texts) for q in quotes):
+            p = {**p, "peso": "débil", "pista": f"{texto} (texto NO confirmado por el lector de carteles)"}
+        elif _NO_VISTO.search(texto) and p.get("peso") != "débil":
+            p = {**p, "peso": "débil", "pista": f"{texto} (no se ve en la foto)"}
+        out.append(p)
+    return out
 
 
 def _llm_country(r: dict) -> str | None:
@@ -33,7 +82,8 @@ TEXT_STRONG = 2.4  # refuerzo a partir del cual el texto de un cartel se conside
 
 def merge_llm(final: dict, r: dict, model_top: list[str] | None = None,
               candidates: list[dict] | None = None, strict: bool = False,
-              text_boost: dict[str, float] | None = None) -> dict:
+              text_boost: dict[str, float] | None = None,
+              ocr_texts: list[str] | None = None) -> dict:
     """
     final: adivinanza del modelo (pais_iso2, region, lat, lon, pistas...).
     r: JSON del LLM. model_top: ISO de los países más probables del modelo, en orden.
@@ -44,6 +94,7 @@ def merge_llm(final: dict, r: dict, model_top: list[str] | None = None,
 
     # --- explicación: siempre se usa ---
     llm_pistas = [x for x in (r.get("pistas") or []) if isinstance(x, dict)]
+    llm_pistas = verify_pistas(llm_pistas, ocr_texts)
     out["pistas"] = list(final.get("pistas") or []) + llm_pistas
     if isinstance(r.get("descartados"), list):
         out["descartados"] = [x for x in r["descartados"] if isinstance(x, dict)]
@@ -66,6 +117,14 @@ def merge_llm(final: dict, r: dict, model_top: list[str] | None = None,
     allowed = set((model_top or [])[:3])
     may_change = (not strict) or (llm_conf == "alta" and (not allowed or llm_iso in allowed))
     nombre = BY_ISO[llm_iso].nombre
+
+    # Con modelo entrenado, el LLM solo puede cambiar el país si el lector de carteles
+    # encontró texto que apoye a ese país (si no, sus 'lecturas' pueden ser inventadas).
+    if strict and may_change and (text_boost or {}).get(llm_iso, 0.0) <= 0:
+        out["razonamiento"] = (out.get("razonamiento", "") +
+                               f" (El razonador sugirió {nombre}, pero el lector de carteles no encontró "
+                               f"texto que lo respalde, así que se mantuvo la respuesta del modelo.)").strip()
+        return out
 
     # El texto de los carteles (ciudades, dominios, alfabeto, letras) manda sobre el LLM
     tb = text_boost or {}

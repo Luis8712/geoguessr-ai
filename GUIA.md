@@ -46,7 +46,7 @@ pip install -r requirements.txt
 
 **Ollama (gratis):**
 1. Instala Ollama desde ollama.com/download (queda abierto en la bandeja del sistema).
-2. `ollama pull qwen3-vl:4b-instruct`  ← ideal para tarjetas de 8 GB (ej. RTX 2060 Super)
+2. `ollama pull qwen3-vl:4b-instruct`  ← ideal para tarjetas de 8 GB
 3. `python server.py --llm ollama`
 
 Con 12 GB de VRAM o más, usa el modelo de 8B:
@@ -59,10 +59,10 @@ $env:GEOAI_OLLAMA_GPU_LAYERS="20"   # capas en la tarjeta: vacío = automático,
 $env:GEOAI_OLLAMA_MAX_SIDE="512"    # tamaño de las fotos para Ollama (más chico = más rápido)
 $env:GEOAI_OLLAMA_CTX="8192"        # contexto (no bajar de 8192: con 4 imágenes Ollama rechaza la petición)
 $env:GEOAI_OLLAMA_TIMEOUT="180"     # segundos máximos antes de usar solo el modelo entrenado
-$env:GEOAI_OLLAMA_THREADS="8"       # hilos de CPU (8 = núcleos físicos de un Ryzen 7 5800X)
+$env:GEOAI_OLLAMA_THREADS="8"       # hilos de CPU (conviene la cantidad de núcleos físicos de tu procesador)
 ```
 
-Orden sugerido para probar en un PC con RTX 2060 Super + Ryzen 7 5800X:
+Orden sugerido para probar con una tarjeta de 8 GB:
 1. Automático (sin `GEOAI_OLLAMA_GPU_LAYERS`).
 2. `28` capas en GPU (casi todo en la tarjeta, deja algo de memoria libre).
 3. `20` capas (repartido mitad y mitad).
@@ -101,6 +101,14 @@ Lo que lee aparece en el panel como pistas y en el razonamiento. La primera vez 
 los modelos de OCR (unos 100 MB por alfabeto). Para desactivarlo: `--no-ocr`.
 Para usar solo algunos alfabetos: `$env:GEOAI_OCR_SCRIPTS="latina,cirílica"`.
 
+Además de la imagen completa, hace una segunda lectura de la mitad superior ampliada ×2, donde suelen
+estar los carteles chicos o lejanos. Si el análisis se pone lento, cambia el zoom antes de iniciar el servidor:
+`$env:GEOAI_OCR_ZOOM="0"` (sin segunda lectura, como antes) o `"3"` (más zoom, más lento).
+
+El razonador (Ollama o Claude) **no puede cambiar el país** si el lector de carteles no encontró texto
+que lo respalde. Si cita entre comillas una palabra que el OCR no leyó, o dice que una pista "no es visible",
+esa pista aparece como **débil** en el panel.
+
 ### Diccionario de ciudades (recomendado, una sola vez)
 
 ```powershell
@@ -114,16 +122,28 @@ de carteles sabe que es Albania aunque no conozca el idioma. Además, el razonad
 
 ## 3. Extensión de Chrome (juego en vivo)
 
-1. Arranca el servidor: `python server.py`
-2. En Chrome abre `chrome://extensions`, activa **Modo desarrollador** →
+1. Arranca el servidor: `python server.py --llm ollama --artifacts artifacts_v2`
+   (o solo `python server.py` si no entrenaste el modelo v2 ni usas Ollama).
+2. En Chrome o Brave abre `chrome://extensions` (o `brave://extensions`), activa **Modo desarrollador** →
    **Cargar descomprimida** → elige la carpeta `extension/`.
-3. Entra a una partida en geoguessr.com y pulsa **Alt+G** (o el ícono de la extensión).
+3. Entra a una partida en geoguessr.com y pulsa **Alt+G**, el ícono de la extensión o el botón **Analizar** del panel.
 
 La extensión gira la cámara a 0°/90°/180°/270°, oculta la interfaz, hace 4 capturas,
 vuelve a dejar la cámara como estaba y muestra el resultado en un panel.
 Solo usa la orientación de la cámara, nunca lee la ubicación real del juego.
 Si GeoGuessr cambia su código y no logra girar, analiza solo la vista actual (te avisa en el panel).
 Puedes cambiar el atajo en `chrome://extensions/shortcuts` y la URL del servidor en las opciones de la extensión.
+
+**Marcar en el mapa:** al terminar, la extensión pone el pin en el punto que eligió la IA y lo avisa en el
+panel ("📍 Marcado en el mapa"). Solo lo hace en partidas individuales clásicas (`geoguessr.com/game/...`)
+y **nunca aprieta "Adivinar"**: lo revisas y confirmas tú. Se apaga en las opciones de la extensión
+(casilla "Marcar la respuesta en el mapa").
+
+**Si algo deja de funcionar:**
+- Si moviste la carpeta del proyecto, quita la extensión y vuelve a cargarla desde la carpeta nueva.
+- Después de actualizar el código, aprieta ↻ en la extensión y recarga GeoGuessr con F5.
+- Si Alt+G no responde, revisa en `chrome://extensions/shortcuts` que el atajo siga puesto
+  (al recargar la extensión a veces queda vacío). El botón **Analizar** del panel funciona igual.
 
 ## 4. Entrenar tu propio PIGEON (más precisión)
 
@@ -158,6 +178,26 @@ la mediana en km y el puntaje medio de GeoGuessr. Más shards = mejor modelo.
 **Dataset propio:** un CSV con columnas `image,lat,lon,country,region` →
 `python scripts/embed_dataset.py --csv mis_datos.csv --split train`.
 
+## 4b. Mejoras del paper de PIGEON (opcional, recomendado)
+
+**Doble clic en `mejorar_pigeon.bat`** (unos 30-60 minutos, no descarga nada nuevo). Implementa dos
+partes del paper *PIGEON: Predicting Image Geolocations* (Haas et al., CVPR 2024):
+
+1. **Refinamiento jerárquico por clusters (sección 3.5):** agrupa las fotos de cada geocelda en
+   "clusters de ubicación" con OPTICS, elige el cluster más parecido entre las 5 mejores celdas y luego
+   la foto más parecida dentro de él. La temperatura se calibra con la mitad de las fotos de prueba.
+2. **Geoceldas semánticas v2 (sección 3.1):** parte de comunas/condados (admin 2), fusiona las chicas
+   sin cruzar región ni país, y divide las grandes con OPTICS + asignación al cluster más cercano (Voronoi).
+
+Tu modelo actual no se borra: el v2 se guarda en `artifacts_v2/`. Al final compara `RESULTADOS.md`
+(actual con refinamiento PIGEON) con `RESULTADOS_v2.md`. Si v2 es mejor:
+
+```powershell
+python server.py --llm ollama --artifacts artifacts_v2
+```
+
+Para volver al afinado original por vecinos: `$env:GEOAI_REFINE="vecinos"` antes de iniciar el servidor.
+
 ## 5. Mejorar las pistas
 
 `geoai/clues.py` trae pistas estables de todos los países (idioma, escritura,
@@ -179,8 +219,11 @@ desde [plonkit.net](https://www.plonkit.net) en `clues_extra.json`:
 | `geoai/backbone.py` | StreetCLIP: embeddings y zero-shot |
 | `geoai/geocells.py` | Geoceldas semánticas |
 | `geoai/head.py` | Cabeza + pérdida Haversine con suavizado |
-| `geoai/refine.py` | Refinamiento por vecinos dentro de las mejores celdas |
+| `geoai/refine.py` | Refinamiento por vecinos y por clusters de PIGEON dentro de las mejores celdas |
+| `geoai/candidates.py` | Elige primero el país y luego la zona y la región dentro de él |
+| `geoai/ocr.py`, `geoai/textclues.py`, `geoai/gazetteer.py` | Lector de carteles, reglas de texto y diccionario de ciudades |
 | `geoai/reasoner.py` | LLM que mira las imágenes y explica la adivinanza |
+| `geoai/merge.py` | Junta al LLM con el modelo y revisa sus pistas contra lo que leyó el OCR |
 | `geoai/pipeline.py` | Une todo |
 | `server.py`, `cli.py` | Servidor local / terminal |
 | `extension/` | Extensión de Chrome |

@@ -67,6 +67,29 @@
     } else if (!hide && hudStyle) { hudStyle.remove(); hudStyle = null; }
   }
 
+  // ---------- marcar en el mapa ----------
+  // Solo en partidas individuales clásicas (geoguessr.com/game/...). En duelos,
+  // battle royale, competitivo, desafíos y fiestas no se marca nada.
+  const MODO_PERMITIDO = /^(\/[a-z]{2})?\/game\//;
+
+  function linea(html) {
+    const p = document.createElement("p");
+    p.className = "geoai-muted";
+    p.innerHTML = html;
+    ensurePanel().querySelector("#geoai-body").prepend(p);
+  }
+
+  async function marcar(f) {
+    if (!f || !isFinite(f.lat) || !isFinite(f.lon)) return;
+    if (!MODO_PERMITIDO.test(location.pathname)) {
+      linea("📍 No marqué en el mapa: solo lo hago en partidas individuales clásicas.");
+      return;
+    }
+    const r = await toPage({ type: "marcar", lat: Number(f.lat), lon: Number(f.lon) });
+    linea(r.ok ? "📍 Marcado en el mapa. Revisa y aprieta <b>Adivinar</b> tú."
+               : `📍 No pude marcar: ${esc(r.error)}`);
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     (async () => {
       switch (msg.type) {
@@ -75,7 +98,11 @@
         case "hud": hideHud(msg.hide); return sendResponse({ ok: true });
         case "status": setBody(`<p class="geoai-muted">${esc(msg.text)}</p>`); return sendResponse({ ok: true });
         case "error": setBody(`<p class="geoai-err">${esc(msg.text)}</p>`); return sendResponse({ ok: true });
-        case "result": renderResult(msg.data); return sendResponse({ ok: true });
+        case "result": {
+          renderResult(msg.data);
+          if (msg.marcar) await marcar(msg.data.final);
+          return sendResponse({ ok: true });
+        }
         default: return sendResponse({ ok: false });
       }
     })();

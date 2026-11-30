@@ -5,6 +5,14 @@ import numpy as np
 from .countries import BY_ISO
 
 
+def region_label(c: dict):
+    """'Novara, Piedmont' con geoceldas v2 (subregión + región); solo la región con las v1."""
+    reg, sub = (c.get("region") or "").strip(), (c.get("subregion") or "").strip()
+    if sub and sub != reg:
+        return f"{sub}, {reg}" if reg else sub
+    return reg or None
+
+
 def pick_candidates(cells, cell_p, country_p, refine_fn=None, n=5):
     """
     1) Elige primero el PAÍS más probable (suma de todas sus zonas + zero-shot).
@@ -22,11 +30,14 @@ def pick_candidates(cells, cell_p, country_p, refine_fn=None, n=5):
     if in_country:
         refined = refine_fn([(i, float(cell_p[i])) for i in in_country]) if refine_fn else None
         c = cells[in_country[0]]
-        cand = {"country": c["country"], "region": c.get("region") or None,
+        cand = {"country": c["country"], "region": region_label(c),
                 "lat": c["lat"], "lon": c["lon"], "prob": float(cell_p[in_country[0]]),
                 "source": "geocelda"}
         if refined:
             cand.update(lat=refined["lat"], lon=refined["lon"], source="geocelda+vecinos")
+            if refined.get("cell") is not None:  # la región de la zona donde cayó el punto final
+                rc = cells[int(refined["cell"])]
+                cand.update(region=region_label(rc), prob=float(cell_p[int(refined["cell"])]))
         candidates.append(cand)
     elif top_iso in BY_ISO:  # p. ej. el texto apunta a un país sin zonas entrenadas
         c = BY_ISO[top_iso]
@@ -40,7 +51,7 @@ def pick_candidates(cells, cell_p, country_p, refine_fn=None, n=5):
         if i in used:
             continue
         c = cells[i]
-        candidates.append({"country": c["country"], "region": c.get("region") or None,
+        candidates.append({"country": c["country"], "region": region_label(c),
                            "lat": c["lat"], "lon": c["lon"], "prob": float(cell_p[i]),
                            "source": "geocelda"})
     return candidates

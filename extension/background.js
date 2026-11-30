@@ -35,7 +35,7 @@ async function analyze(tab) {
   busy = true;
   const tabId = tab.id;
   try {
-    const { server = DEFAULT_SERVER } = await chrome.storage.sync.get("server");
+    const { server = DEFAULT_SERVER, marcar = true } = await chrome.storage.sync.get(["server", "marcar"]);
     await send(tabId, { type: "status", text: "Capturando vistas…" });
 
     const images = [];
@@ -83,10 +83,10 @@ async function analyze(tab) {
     if (!data) throw new Error("El análisis tardó más de 4 minutos. Revisa la ventana del servidor.");
     if (images.length === 1) data.final.razonamiento =
       "(Solo 1 vista: no se pudo girar la cámara.) " + (data.final.razonamiento || "");
-    await send(tabId, { type: "result", data });
+    await send(tabId, { type: "result", data, marcar });
   } catch (e) {
     let text = String(e && e.message ? e.message : e);
-    if (/activeTab|permission|Cannot access/i.test(text)) text = "Chrome no permitió la captura: usa Alt+G o el ícono de la extensión.";
+    if (/activeTab|permission|Cannot access/i.test(text)) text = "El navegador no permitió la captura: recarga la extensión (↻ en brave://extensions) y vuelve a intentar.";
     else if (/Failed to fetch|NetworkError|aborted/i.test(text)) text = "No hay conexión con el servidor. ¿Está corriendo `python server.py`?";
     await send(tabId, { type: "error", text });
   } finally {

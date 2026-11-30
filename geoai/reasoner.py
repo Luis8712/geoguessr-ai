@@ -33,6 +33,10 @@ Reglas:
 - Usa las "pistas conocidas" de cada país: compáralas con lo que ves y menciona cuáles coinciden.
 - Si se te entrega el texto leído por OCR y su análisis, confía en él para el idioma y los nombres
   de ciudades; no adivines el idioma de un cartel por una sola letra.
+- NO inventes texto. Cita entre comillas solo palabras que aparezcan en la lista del OCR o que
+  leas con total claridad. Si un cartel es ilegible, dilo ("cartel azul ilegible").
+- Pon en "pistas" solo lo que SE VE en las fotos. Si algo no se ve (por ejemplo, no hay
+  patentes visibles), no lo pongas como pista.
 - Ignora la interfaz de GeoGuessr (minimapa, brújula, botones).
 - Responde SOLO con un objeto JSON válido, sin texto extra."""
 
@@ -147,8 +151,8 @@ OLLAMA_CTX = int(os.environ.get("GEOAI_OLLAMA_CTX", "8192"))
 # Capas del modelo que van a la tarjeta gráfica: vacío = automático (Ollama decide),
 # 0 = todo en el procesador, un número intermedio = repartido entre GPU y CPU.
 OLLAMA_GPU_LAYERS = os.environ.get("GEOAI_OLLAMA_GPU_LAYERS", "").strip()
-# Hilos del procesador para la parte que corre en CPU. Ajustado a un Ryzen 7 5800X:
-# 8 núcleos físicos (usar los 16 hilos no acelera y a veces va más lento).
+# Hilos del procesador para la parte que corre en CPU. Conviene usar la cantidad de
+# núcleos físicos (usar todos los hilos lógicos no acelera y a veces va más lento).
 OLLAMA_THREADS = int(os.environ.get("GEOAI_OLLAMA_THREADS", "8"))
 
 

@@ -127,6 +127,9 @@ def test_merge_llm():
     out = merge_llm(base, {"pais_iso2": "JP", "confianza": "alta"}, top, cands, strict=True)
     assert out["pais_iso2"] == "AR"                      # JP no está en el top-3 del modelo
     out = merge_llm(base, {"pais_iso2": "CL", "confianza": "alta", "lat": 1, "lon": 1}, top, cands, strict=True)
+    assert out["pais_iso2"] == "AR"                      # sin respaldo del lector de carteles no cambia
+    out = merge_llm(base, {"pais_iso2": "CL", "confianza": "alta", "lat": 1, "lon": 1}, top, cands, strict=True,
+                    text_boost={"CL": 1.6})
     assert out["pais_iso2"] == "CL" and out["lat"] == -33.4   # usa coords del modelo para Chile
     out = merge_llm(base, {"pais_iso2": "AR", "confianza": "alta", "lat": 5, "lon": 5,
                            "pistas": [{"pista": "x"}]}, top, cands, strict=True)
@@ -273,6 +276,82 @@ def test_country_first_not_single_cell():
     # país sin zonas (solo por texto): usa el centro del país
     out = pick_candidates(cells, cell_p, {"AL": 0.7, "US": 0.2})
     assert out[0]["country"] == "AL" and out[0]["source"] == "texto"
+
+
+def test_pigeon_refinement_and_geocells_v2():
+    """Refinamiento jerárquico (PIGEON 3.5) y geoceldas semánticas v2 (PIGEON 3.1)."""
+    from geoai.geocells import build_geocells_v2
+    from geoai.refine import ClusterRefiner, build_location_clusters
+
+    rng = np.random.default_rng(0)
+    cities = [(0, -33.45, -70.66), (0, -33.04, -71.62), (1, -36.82, -73.05), (1, -38.74, -72.6)]
+    styles = rng.normal(size=(4, 32))
+    lat, lon, cell, emb = [], [], [], []
+    for k, (c, la, lo) in enumerate(cities):
+        for _ in range(40):
+            lat.append(la + rng.normal(0, .02))
+            lon.append(lo + rng.normal(0, .02))
+            cell.append(c)
+            e = styles[k] + rng.normal(0, .6, 32)
+            emb.append(e / np.linalg.norm(e))
+    lat, lon, cell, emb = map(np.array, (lat, lon, cell, emb))
+    cl = build_location_clusters(lat, lon, cell)
+    r = ClusterRefiner(emb, lat, lon, cell, cl, np.array([-33.3, -37.8]), np.array([-71.1, -72.8]))
+    q = styles[1] + rng.normal(0, .6, 32)
+    out = r.refine(q / np.linalg.norm(q), [(0, .6), (1, .4)], temp=0.1)
+    assert out["cell"] == 0 and haversine_np(out["lat"], out["lon"], -33.04, -71.62) < 20
+    q = styles[3] + rng.normal(0, .6, 32)                         # puede cruzar a otra celda
+    assert r.refine(q / np.linalg.norm(q), [(0, .55), (1, .45)], temp=0.05)["cell"] == 1
+
+    rows = []
+    for sub, la, lo, n, s in [("Santiago", -33.45, -70.66, 1200, .01), ("Maipu", -33.51, -70.76, 30, .02),
+                              ("Melipilla", -33.69, -71.21, 20, .05)]:
+        rows += [(la + rng.normal(0, s), lo + rng.normal(0, s), "CL", "RM", sub) for _ in range(n)]
+    rows += [(-34.6 + rng.normal(0, .05), -58.4 + rng.normal(0, .05), "AR", "BA", "CABA") for _ in range(300)]
+    df = pd.DataFrame(rows, columns=["lat", "lon", "country", "region", "subregion"])
+    cells, ids = build_geocells_v2(df, min_size=50, max_size=400)
+    assert all(c["count"] <= 400 for c in cells) and sum(c["count"] for c in cells) == len(df)
+    for c in cells:
+        assert set(df.loc[ids == c["id"], "country"]) == {c["country"]}
+
+
+def test_italy_round_fixes():
+    """Ronda real: cartel 'NOVARA / MALPENSA' (Italia), modelo Francia 48%, Ollama inventó 'Aquitaine'."""
+    from geoai.candidates import pick_candidates, region_label
+    from geoai.merge import merge_llm
+
+    base = {"pais_iso2": "FR", "pais": "Francia", "region": None, "lat": 48.9, "lon": 2.6,
+            "confianza": "media", "pistas": [], "descartados": [], "razonamiento": "x"}
+    llm = {"pais_iso2": "FR", "confianza": "alta",
+           "pistas": [{"pista": "Texto en francés ('Aquitaine', 'Nantes')", "sugiere": "Francia", "peso": "fuerte"}]}
+    out = merge_llm(base, llm, ["FR", "IT"], [], True, {}, ocr_texts=["NOVARA", "Malpensa"])
+    assert out["pistas"][0]["peso"] == "débil" and "NO confirmado" in out["pistas"][0]["pista"]
+    out = merge_llm(base, {"pais_iso2": "IT", "confianza": "alta"}, ["FR", "IT"], [], True, {}, ocr_texts=[])
+    assert out["pais_iso2"] == "FR"                      # sin texto que lo respalde, no cambia
+
+    # la región sale de la zona donde cayó el punto refinado
+    cells = [{"country": "FR", "region": "Midi-Pyrenees", "lat": 43.6, "lon": 1.4},
+             {"country": "FR", "region": "Ile-de-France", "subregion": "Seine-Saint-Denis", "lat": 48.9, "lon": 2.5}]
+    out = pick_candidates(cells, [0.6, 0.4], {"FR": 1.0},
+                          refine_fn=lambda tops: {"lat": 48.93, "lon": 2.6, "cell": 1})
+    assert out[0]["region"] == "Seine-Saint-Denis, Ile-de-France"
+    assert region_label({"region": "Piedmont", "subregion": "Novara"}) == "Novara, Piedmont"
+    assert region_label({"region": "Utrecht"}) == "Utrecht"
+
+
+def test_unseen_clues_are_weak():
+    """Ronda real (Zaragoza): 'Matrículas azules ... (no visible directamente, pero compatible con el modelo visual)'."""
+    from geoai.merge import verify_pistas
+    pistas = [
+        {"pista": "Matrículas azules con franja azul UE (no visible directamente, pero compatible con el modelo visual)",
+         "sugiere": "España", "peso": "medio"},
+        {"pista": "Bolardos con reflectores amarillos-naranja", "sugiere": "España", "peso": "fuerte"},
+        {"pista": "Conduce por la derecha", "sugiere": "España", "peso": "fuerte"},
+    ]
+    out = verify_pistas(pistas)
+    assert out[0]["peso"] == "débil" and "no se ve en la foto" in out[0]["pista"]
+    assert out[1]["peso"] == "fuerte" and out[2]["peso"] == "fuerte"
+    assert verify_pistas([{"pista": "Patente no se ve", "peso": "débil"}])[0]["pista"] == "Patente no se ve"
 
 
 def test_ui_filter():
