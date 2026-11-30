@@ -1,7 +1,7 @@
 # GeoAI 🌍 — IA que adivina dónde estás en GeoGuessr y explica por qué
 
 Sistema de geolocalización de imágenes inspirado en **PIGEON** (Stanford, CVPR 2024), hecho para
-correr en un PC de consumo (probado en una **RTX 2060 Super**). A partir de 4 capturas de Street View
+correr en un PC de consumo. A partir de 4 capturas de Street View
 (norte, este, sur y oeste) predice país, región y coordenadas, y muestra las pistas que usó:
 idioma de los carteles, nombres de ciudades, bolardos, líneas de la calzada, vegetación, etc.
 
