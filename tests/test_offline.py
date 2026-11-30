@@ -256,6 +256,25 @@ def test_albania_round():
     assert "LEZHË" in p and "Albania" in p and "fiable" in p
 
 
+def test_country_first_not_single_cell():
+    """Ronda real: EE. UU. 60% repartido en muchas zonas vs. una sola zona de Ontario."""
+    from geoai.candidates import pick_candidates
+    cells = [{"country": "CA", "region": "Ontario", "lat": 45.0, "lon": -76.2}] + \
+            [{"country": "US", "region": f"Estado {k}", "lat": 40.0 + k, "lon": -80.0 - k} for k in range(8)]
+    cell_p = [0.30] + [0.08] * 8            # Ontario es la zona individual más alta
+    country_p = {"US": 0.60, "CA": 0.35, "FR": 0.01}
+    seen = {}
+    out = pick_candidates(cells, cell_p, country_p,
+                          refine_fn=lambda tops: seen.setdefault("t", tops) and {"lat": 43.6, "lon": -80.36})
+    assert out[0]["country"] == "US" and out[0]["source"] == "geocelda+vecinos"
+    assert (out[0]["lat"], out[0]["lon"]) == (43.6, -80.36)
+    assert all(cells[i]["country"] == "US" for i, _ in seen["t"])     # afina solo dentro de EE. UU.
+    assert out[1]["country"] == "CA" and len(out) == 5                  # Ontario queda como alternativa
+    # país sin zonas (solo por texto): usa el centro del país
+    out = pick_candidates(cells, cell_p, {"AL": 0.7, "US": 0.2})
+    assert out[0]["country"] == "AL" and out[0]["source"] == "texto"
+
+
 def test_ui_filter():
     from geoai.textclues import analyze, is_ui_text, title_phrases
     ign = title_phrases("An Arbitrary Rural World - GeoGuessr")

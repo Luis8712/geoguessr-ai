@@ -18,6 +18,7 @@ import torch
 from .backbone import StreetCLIP
 from .countries import BY_ISO
 from .geocells import load_cells
+from .candidates import pick_candidates
 from .merge import merge_llm  # noqa: F401
 from .gazetteer import get_gazetteer
 from .textclues import analyze, apply_boost, clean_texts, title_phrases
@@ -94,26 +95,11 @@ class GeoAI:
                 head_country[c["country"]] = head_country.get(c["country"], 0.0) + float(p)
             country_p = {k: self.blend * head_country.get(k, 0.0) + (1 - self.blend) * zs.get(k, 0.0)
                          for k in set(zs) | set(head_country)}
-            # si el texto apunta fuerte a un país sin celdas entre las mejores, añadirlo
-            if boost:
-                top_iso = max(country_p, key=country_p.get)
-                if top_iso not in {self.cells[i]["country"] for i in np.argsort(-cell_p)[:5]}:
-                    c = BY_ISO.get(top_iso)
-                    if c:
-                        candidates.append({"country": top_iso, "region": None, "lat": c.lat, "lon": c.lon,
-                                           "prob": country_p[top_iso], "source": "texto"})
-            top_cells = np.argsort(-cell_p)[:5]
-            refined = None
+            refine_fn = None
             if self.index is not None:
-                refined = self.index.refine(q[0].cpu().numpy(),
-                                            [(int(i), float(cell_p[i])) for i in top_cells])
-            for rank, i in enumerate(top_cells):
-                c = self.cells[i]
-                cand = {"country": c["country"], "region": c.get("region") or None,
-                        "lat": c["lat"], "lon": c["lon"], "prob": float(cell_p[i]), "source": "geocelda"}
-                if rank == 0 and refined:
-                    cand.update(lat=refined["lat"], lon=refined["lon"], source="geocelda+vecinos")
-                candidates.append(cand)
+                qv = q[0].cpu().numpy()
+                refine_fn = lambda tops: self.index.refine(qv, tops)  # noqa: E731
+            candidates += pick_candidates(self.cells, cell_p, country_p, refine_fn)
         else:
             country_p = zs
             for iso, p in sorted(country_p.items(), key=lambda x: -x[1])[:3]:

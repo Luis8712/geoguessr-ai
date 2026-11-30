@@ -140,8 +140,16 @@ class Reasoner:
 # ---------------------------------------------------------------------------
 OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("GEOAI_OLLAMA_MODEL", "qwen3-vl:4b-instruct")
-OLLAMA_TIMEOUT = float(os.environ.get("GEOAI_OLLAMA_TIMEOUT", "90"))   # segundos; luego se usa el modelo
-OLLAMA_MAX_SIDE = int(os.environ.get("GEOAI_OLLAMA_MAX_SIDE", "640"))  # px; más chico = más rápido
+OLLAMA_TIMEOUT = float(os.environ.get("GEOAI_OLLAMA_TIMEOUT", "180"))  # segundos (3 min); luego se usa el modelo
+OLLAMA_MAX_SIDE = int(os.environ.get("GEOAI_OLLAMA_MAX_SIDE", "512"))  # px; más chico = más rápido
+# Contexto: 4 imágenes + pistas no caben en 4096 (Ollama responde "400 Bad Request").
+OLLAMA_CTX = int(os.environ.get("GEOAI_OLLAMA_CTX", "8192"))
+# Capas del modelo que van a la tarjeta gráfica: vacío = automático (Ollama decide),
+# 0 = todo en el procesador, un número intermedio = repartido entre GPU y CPU.
+OLLAMA_GPU_LAYERS = os.environ.get("GEOAI_OLLAMA_GPU_LAYERS", "").strip()
+# Hilos del procesador para la parte que corre en CPU. Ajustado a un Ryzen 7 5800X:
+# 8 núcleos físicos (usar los 16 hilos no acelera y a veces va más lento).
+OLLAMA_THREADS = int(os.environ.get("GEOAI_OLLAMA_THREADS", "8"))
 
 
 class OllamaReasoner:
@@ -150,6 +158,13 @@ class OllamaReasoner:
     def __init__(self, model: str = OLLAMA_MODEL, url: str = OLLAMA_URL,
                  max_side: int = OLLAMA_MAX_SIDE, timeout: float = OLLAMA_TIMEOUT):
         self.model, self.url, self.max_side, self.timeout = model, url, max_side, timeout
+        self.options = {"temperature": 0.2, "num_ctx": OLLAMA_CTX, "num_thread": OLLAMA_THREADS}
+        if OLLAMA_GPU_LAYERS:
+            self.options["num_gpu"] = int(OLLAMA_GPU_LAYERS)
+        gpu_txt = ("automático" if not OLLAMA_GPU_LAYERS else
+                   "todo en CPU" if OLLAMA_GPU_LAYERS == "0" else f"{OLLAMA_GPU_LAYERS} capas en GPU, resto en CPU")
+        print(f"[Ollama] {model} | imágenes {max_side}px | contexto {OLLAMA_CTX} | "
+              f"GPU: {gpu_txt} | CPU: {OLLAMA_THREADS} hilos | límite {timeout:.0f}s")
         try:
             tags = self._request("GET", "/api/tags", timeout=5)
         except Exception as e:
@@ -159,12 +174,20 @@ class OllamaReasoner:
             raise RuntimeError(f"Falta el modelo. Ejecuta:  ollama pull {model}")
 
     def _request(self, method, path, body=None, timeout=300):
+        import urllib.error
         import urllib.request
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.url + path, data=data, method=method,
                                      headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode())
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:  # mostrar el motivo que da Ollama, no solo el código
+            try:
+                detail = json.loads(e.read().decode()).get("error", "")
+            except Exception:
+                detail = ""
+            raise RuntimeError(f"Ollama respondió {e.code}: {detail or e.reason}") from e
 
     def reason(self, images, top_countries, candidates, texto: dict | None = None) -> dict:
         dirs = ["norte", "este", "sur", "oeste"]
@@ -174,7 +197,7 @@ class OllamaReasoner:
             "stream": False,
             "format": "json",
             "keep_alive": "30m",  # deja el modelo cargado en la GPU entre rondas
-            "options": {"temperature": 0.2, "num_ctx": 8192},
+            "options": self.options,
             "messages": [
                 {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": build_prompt(top_countries, candidates, texto) + order,

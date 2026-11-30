@@ -40,24 +40,34 @@ class TextReader:
         import torch
         self.gpu = torch.cuda.is_available() if gpu is None else gpu
         self.max_side = max_side
-        wanted = scripts or os.environ.get("GEOAI_OCR_SCRIPTS", ",".join(READERS)).split(",")
+        wanted = [w.strip() for w in
+                  (scripts or os.environ.get("GEOAI_OCR_SCRIPTS", ",".join(READERS)).split(","))
+                  if w.strip() in READERS]
+        if "latina" in wanted:  # el primero carga el detector; el latino es el más útil para eso
+            wanted.remove("latina")
+            wanted.insert(0, "latina")
         self.readers = {}
+        self.detector = None
         for name in wanted:
-            name = name.strip()
-            if name not in READERS:
-                continue
-            try:
-                self.readers[name] = easyocr.Reader(READERS[name], gpu=self.gpu, verbose=False)
-            except Exception as e:
-                # versiones de EasyOCR difieren en qué idiomas se pueden combinar
-                langs = [l for l in READERS[name] if l != "en"][:1] + ["en"]
+            # Solo el primer lector carga el detector de texto (CRAFT, ~80 MB en la GPU);
+            # los demás solo reconocen el texto que ese detector encontró. Antes cada
+            # lector cargaba su propio detector sin usarlo, ocupando memoria que Ollama necesita.
+            with_detector = self.detector is None
+            reader = None
+            for langs in (READERS[name], [l for l in READERS[name] if l != "en"][:1] + ["en"]):
                 try:
-                    self.readers[name] = easyocr.Reader(langs, gpu=self.gpu, verbose=False)
+                    reader = easyocr.Reader(langs, gpu=self.gpu, verbose=False, detector=with_detector)
+                    break
                 except Exception:
-                    print(f"[OCR] No se pudo cargar el lector {name}: {e}")
+                    continue  # versiones de EasyOCR difieren en qué idiomas se pueden combinar
+            if reader is None:
+                print(f"[OCR] Lector {name} no disponible en esta versión de EasyOCR (se omite)")
+                continue
+            self.readers[name] = reader
+            if with_detector:
+                self.detector = reader
         if not self.readers:
             raise RuntimeError("No se pudo cargar ningún lector de EasyOCR")
-        self.detector = self.readers.get("latina") or next(iter(self.readers.values()))
         print(f"[OCR] Lectores: {', '.join(self.readers)} ({'GPU' if self.gpu else 'CPU'})")
 
     def _prep(self, img: Image.Image):
@@ -85,6 +95,8 @@ class TextReader:
             for reader in self.readers.values():
                 try:
                     if horiz is None:
+                        if reader is not self.detector:
+                            continue  # sin detección, solo el lector con detector puede leer
                         res = reader.readtext(rgb, detail=1)
                     else:
                         res = reader.recognize(grey, horizontal_list=horiz, free_list=free, detail=1)

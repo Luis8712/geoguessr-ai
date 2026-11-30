@@ -52,6 +52,26 @@ pip install -r requirements.txt
 Con 12 GB de VRAM o más, usa el modelo de 8B:
 `ollama pull qwen3-vl:8b-instruct` y luego `$env:GEOAI_OLLAMA_MODEL="qwen3-vl:8b-instruct"`.
 
+**Ajustes de velocidad de Ollama** (se ponen antes de `python server.py --llm ollama`, en la misma ventana):
+
+```powershell
+$env:GEOAI_OLLAMA_GPU_LAYERS="20"   # capas en la tarjeta: vacío = automático, 0 = todo en CPU, 10/20/30 = repartido
+$env:GEOAI_OLLAMA_MAX_SIDE="512"    # tamaño de las fotos para Ollama (más chico = más rápido)
+$env:GEOAI_OLLAMA_CTX="8192"        # contexto (no bajar de 8192: con 4 imágenes Ollama rechaza la petición)
+$env:GEOAI_OLLAMA_TIMEOUT="180"     # segundos máximos antes de usar solo el modelo entrenado
+$env:GEOAI_OLLAMA_THREADS="8"       # hilos de CPU (8 = núcleos físicos de un Ryzen 7 5800X)
+```
+
+Orden sugerido para probar en un PC con RTX 2060 Super + Ryzen 7 5800X:
+1. Automático (sin `GEOAI_OLLAMA_GPU_LAYERS`).
+2. `28` capas en GPU (casi todo en la tarjeta, deja algo de memoria libre).
+3. `20` capas (repartido mitad y mitad).
+4. `0` (todo en el procesador; útil solo si la tarjeta está muy llena).
+
+Al iniciar, el servidor muestra la configuración en una línea `[Ollama] ...`. Prueba con distintos
+valores de `GEOAI_OLLAMA_GPU_LAYERS` y quédate con el que muestre menos segundos en el panel.
+Para volver a lo automático, cierra la ventana de PowerShell y abre una nueva.
+
 **Claude (de pago):** `$env:ANTHROPIC_API_KEY="sk-ant-..."` y luego `python server.py --llm claude`.
 Para elegir el modelo: `GEOAI_LLM_MODEL` (por defecto `claude-sonnet-5-5`).
 
